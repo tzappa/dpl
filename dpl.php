@@ -161,7 +161,7 @@ function uploadViaScp(
         $remoteDir = escapeshellarg("$sshDest:$path/$fileDir");
         $localFile = escapeshellarg($file);
         if ($lastMkdir !== $fileDir) {
-            exec("{$sshPassPrefix}{$sshBase} $sshDest 'mkdir -p " . escapeshellarg("$path/$fileDir") . "' 2>/dev/null");
+            exec("{$sshPassPrefix}{$sshBase} -n $sshDest 'mkdir -p " . escapeshellarg("$path/$fileDir") . "' 2>/dev/null");
             $lastMkdir = $fileDir;
         }
         $cmd = "$scpBase $localFile $remoteDir/ 2>/dev/null";
@@ -207,7 +207,9 @@ function deploySection(
     }
     $sshPassPrefix = $pass ? "sshpass -p " . escapeshellarg($pass) . " " : "";
     $sshDest = $user ? "$user@$host" : $host;
-    $ssh = "{$sshPassPrefix}{$sshBase} $sshDest";
+    // -n keeps ssh from consuming our STDIN (the answer to the confirmation prompt).
+    // Not in $sshBase: scp has no such option and rsync needs ssh's STDIN.
+    $ssh = "{$sshPassPrefix}{$sshBase} -n $sshDest";
 
     if ($pass) {
         exec("which sshpass 2>/dev/null", $whichOutput, $whichCode);
@@ -357,7 +359,14 @@ function deploySection(
         echo PHP_EOL . "Continue? [Y/n] Y" . PHP_EOL;
     } else {
         echo PHP_EOL . "Continue? [Y/n] ";
-        $answer = trim(fgets(STDIN));
+        $line = fgets(STDIN);
+        $answer = trim((string) $line);
+        // Enter means "yes" only when typed in a terminal
+        if ($line === false || ($answer === "" && !stream_isatty(STDIN))) {
+            echo PHP_EOL . "No answer given. Use --yes to deploy without a prompt." . PHP_EOL;
+            echo "Aborted." . PHP_EOL;
+            return 1;
+        }
         if (
             $answer !== "" &&
             strtolower($answer) !== "y" &&
